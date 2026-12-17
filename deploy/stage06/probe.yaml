@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: flowrun-path-check
+  namespace: flowrun-s6
+  labels:
+    app: flowrun-path-check
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  containers:
+  - name: probe
+    image: flowrun-task-api:s6
+    imagePullPolicy: Never
+    command: ["python", "-c", "import time; time.sleep(80)"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    volumeMounts:
+    - {name: tls, mountPath: /tls, readOnly: true}
+  volumes:
+  - name: tls
+    secret: {secretName: bridge-client}
