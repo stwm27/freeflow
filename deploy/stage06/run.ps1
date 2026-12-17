@@ -40,6 +40,16 @@ function Wait-StageDeployments {
         }
     }
 }
+# Only send the short-lived viewer token on standard input.
+$TestReader = 'import sys; token=sys.stdin.readline().strip(); exec(sys.stdin.read())'
+function Get-StageTestInput([string]$FileName) {
+    $ticket = Invoke-StageDocker compose exec -T task-api python manage.py test-session
+    if (($ticket -isnot [string]) -or ($ticket -cnotmatch '^[A-Za-z0-9_-]{43}$')) {
+        throw 'Cannot get viewer session. Run the RBAC setup first.'
+    }
+    $ticket
+    Get-Content -Raw (Join-Path $PSScriptRoot $FileName)
+}
 function Test-StageBackends {
     Invoke-StageKubectl get pods -o wide
     foreach ($n in @("api-a","api-b")) {
@@ -48,7 +58,7 @@ function Test-StageBackends {
         Assert-StageCommand "$n data"
     }
     Start-Sleep -Seconds 3
-    Get-Content -Raw "$PSScriptRoot\smoke.py" | & kubectl @K exec -i deployment/api-a -c api -- python -
+    Get-StageTestInput 'smoke.py' | & kubectl @K exec -i deployment/api-a -c api -- python -c $TestReader
     Assert-StageCommand 'HTTP round robin'
 }
 if ($Action -eq 'Stop') {
@@ -71,7 +81,7 @@ if ($Action -eq 'Open') {
 }
 if ($Action -eq 'Load') {
     $job = 'read-test-' + (Get-Date -Format 'HHmmss')
-    Get-Content -Raw "$PSScriptRoot\load.py" | & kubectl @K run $job --restart=Never --rm -i --image=flowrun-task-api:s6 --image-pull-policy=Never --command -- python -
+    Get-StageTestInput 'load.py' | & kubectl @K run $job --restart=Never --rm -i --image=flowrun-task-api:s6 --image-pull-policy=Never --command -- python -c $TestReader
     Assert-StageCommand 'HTTP load test'
     return
 }
@@ -82,7 +92,7 @@ if ($Action -eq 'Failover') {
         Invoke-StageKubectl scale deployment/api-a --replicas=0
         Invoke-StageKubectl rollout status deployment/api-a --timeout=60s
         Start-Sleep -Seconds 7
-        Get-Content -Raw "$PSScriptRoot\single.py" | & kubectl @K exec -i deployment/api-b -c api -- python -
+        Get-StageTestInput 'single.py' | & kubectl @K exec -i deployment/api-b -c api -- python -c $TestReader
         Assert-StageCommand 'surviving API'
     } finally {
         Invoke-StageKubectl scale deployment/api-a --replicas=1

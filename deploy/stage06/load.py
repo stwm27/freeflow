@@ -14,7 +14,7 @@ def batch(n):
     for _ in range(n):
         t = time.perf_counter()
         try:
-            with opener.open(URL, timeout=4) as r:
+            with opener.open(urllib.request.Request(URL, headers={'Authorization': 'Bearer ' + token}), timeout=4) as r:
                 body = json.load(r)
                 backend = r.headers.get('X-FlowRun-Backend')
                 result = backend if r.status == 200 and isinstance(body, list) and backend in ('api-a','api-b') else 'invalid'

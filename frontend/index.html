@@ -31,7 +31,7 @@
             margin: 16px 0 6px;
         }
 
-        input {
+        input, select {
             box-sizing: border-box;
             width: 100%;
             padding: 10px;
@@ -89,6 +89,15 @@
         #notice {
             color: #166534;
         }
+        #login { max-width: 380px; margin: 48px auto; }
+        .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .bar button { margin: 0; }
+        td button { margin: 3px; padding: 8px 12px; }
+        td select { width: auto; }
+        td { overflow-wrap: anywhere; }
+        .secondary { color: #23456d; background: #e8eef8; }
+        .danger { color: #a71c18; background: #fff0ef; }
+        small { color: #475569; }
     </style>
 </head>
 <body>
@@ -98,8 +107,23 @@
     <p id="error" role="alert"></p>
     <p id="notice" role="status"></p>
 
-    <section>
-        <h2>Новая задача</h2>
+    <section id="login">
+        <h2>Вход</h2>
+        <form id="login-form">
+            <label for="username">Логин</label>
+            <input id="username" autocomplete="username" required maxlength="40">
+            <label for="password">Пароль</label>
+            <input id="password" type="password" autocomplete="current-password" required maxlength="128">
+            <button type="submit">Войти</button>
+        </form>
+    </section>
+    <main id="workspace" hidden>
+    <div class="bar">
+        <strong id="profile"></strong>
+        <button id="logout" class="secondary">Выйти</button>
+    </div>
+    <section id="editor">
+        <h2 id="editor-title">Новая задача</h2>
 
         <form id="task-form">
             <label for="task-name">Название</label>
@@ -116,6 +140,7 @@
             <button id="create-button" type="submit">
                 Создать задачу
             </button>
+            <button type="button" class="secondary" id="cancel" hidden>Отменить</button>
         </form>
     </section>
 
@@ -129,7 +154,7 @@
                         <th>ID</th>
                         <th>Название</th>
                         <th>Тип</th>
-                        <th>Действие</th>
+                        <th id="actions">Действие</th>
                     </tr>
                 </thead>
                 <tbody id="tasks"></tbody>
@@ -152,149 +177,214 @@
             </button>
         </form>
 
-        <pre id="run-result" aria-live="polite">Запустите задачу из списка или введите ID существующего запуска.</pre>
+        <pre id="run-result" aria-live="polite">Введите ID запуска.</pre>
     </section>
 
+
+    <section id="administration" hidden>
+        <h2>Пользователи</h2>
+        <div class="table-wrapper">
+            <table>
+                <thead><tr><th>Логин</th><th>Роль</th><th>Действие</th></tr></thead>
+                <tbody id="users"></tbody>
+            </table>
+        </div>
+        <h3>Новый пользователь</h3>
+        <form id="user-form" autocomplete="off">
+            <label for="new-name">Логин</label>
+            <input id="new-name" required pattern="[A-Za-z0-9._\-]{3,40}" maxlength="40">
+            <small>От 3 до 40 символов. Латинские буквы, цифры, точка, дефис и знак подчеркивания.</small>
+            <label for="new-password">Пароль</label>
+            <input id="new-password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+            <small>От 12 до 128 символов.</small>
+            <label for="new-role">Роль</label>
+            <select id="new-role">
+                <option value="viewer">viewer — просмотр</option>
+                <option value="operator">operator — изменение и запуск задач</option>
+                <option value="admin">admin — полный доступ</option>
+            </select>
+            <button type="submit">Создать пользователя</button>
+        </form>
+    </section>
+    </main>
     <script>
-        const errorBox = document.getElementById("error");
-        const noticeBox = document.getElementById("notice");
-        const taskForm = document.getElementById("task-form");
-        const createButton = document.getElementById("create-button");
-        const tasksBody = document.getElementById("tasks");
-        const refreshTasksButton = document.getElementById("refresh-tasks");
-        const runForm = document.getElementById("run-form");
-        const runIdInput = document.getElementById("run-id");
-        const runResult = document.getElementById("run-result");
-        const refreshRunButton = document.getElementById("refresh-run");
+        const el = id => document.getElementById(id);
+        const value = id => el(id).value;
+        const show = (id, text) => { el(id).textContent = text; };
+        let session = null;
+        let editing = null;
 
-        async function apiRequest(path, options = {}) {
-            const response = await fetch("/api" + path, {
-                ...options,
-                headers: {
-                    "Content-Type": "application/json"
-                }
-            });
-
-            if (!response.ok) {
-                throw new Error("Ошибка запроса. HTTP " + response.status);
-            }
-
-            return response.json();
+        function resetEditor() {
+            editing = null;
+            el("task-form").reset();
+            show("editor-title", "Новая задача");
+            show("create-button", "Создать задачу");
+            el("cancel").hidden = true;
         }
 
-        async function startRun(taskId, button) {
-            button.disabled = true;
-            errorBox.textContent = "";
-            noticeBox.textContent = "";
+        function clearSession() {
+            session = null;
+            el("workspace").hidden = true;
+            el("login").hidden = false;
+            for (const form of document.forms) form.reset();
+            for (const id of ["profile", "users", "tasks", "notice", "run-result"]) show(id, "");
+            resetEditor();
+        }
 
-            try {
-                const run = await apiRequest(
-                    "/tasks/" + taskId + "/runs",
-                    { method: "POST" }
-                );
-
-                runIdInput.value = run.id;
-                runResult.textContent = JSON.stringify(run, null, 2);
-                noticeBox.textContent =
-                    "Запуск №" + run.id +
-                    " создан. Нажмите «Обновить результат».";
-            } catch (error) {
-                errorBox.textContent = error.message;
-            } finally {
-                button.disabled = false;
+        async function api(path, method = "GET", data) {
+            const active = session;
+            const headers = {};
+            if (data) headers["Content-Type"] = "application/json";
+            if (active) headers.Authorization = "Bearer " + active.access_token;
+            const response = await fetch("/api" + path, {
+                method, headers, body: JSON.stringify(data), cache: "no-store"
+            });
+            const result = response.ok && response.status !== 204 ? await response.json() : null;
+            if (active !== session) throw new Error("Сеанс изменился.");
+            if (response.status === 401 && active) {
+                clearSession();
+                throw new Error("Сеанс завершен. Войдите снова.");
             }
+            const errors = {
+                401: "Неверный логин или пароль.", 403: "Недостаточно прав.",
+                404: "Запись не найдена.", 409: "Логин занят или изменение запрещено.",
+                422: path === "/auth/login" ? "Проверьте логин и пароль." : "Проверьте введенные данные."
+            };
+            if (!response.ok) throw new Error(errors[response.status] || "Ошибка HTTP " + response.status);
+            return result;
+        }
+
+        async function act(button, action) {
+            button.disabled = true;
+            show("notice", "");
+            show("error", "");
+            try { await action(); }
+            catch (error) { show("error", error.message); }
+            finally { button.disabled = false; }
+        }
+
+        function submit(id, action) {
+            el(id).onsubmit = event => {
+                event.preventDefault();
+                act(el(id).querySelector('button[type="submit"]'), action);
+            };
+        }
+
+        function addButton(cell, title, action, style = "") {
+            const button = document.createElement("button");
+            button.textContent = title;
+            button.className = style;
+            button.onclick = () => act(button, action);
+            cell.append(button);
+        }
+
+        function showRun(run) {
+            el("run-id").value = run.id;
+            show("run-result", JSON.stringify(run, null, 2));
         }
 
         async function loadTasks() {
-            refreshTasksButton.disabled = true;
-
-            try {
-                const tasks = await apiRequest("/tasks");
-                tasksBody.replaceChildren();
-
-                document.getElementById("empty-list").hidden =
-                    tasks.length !== 0;
-
-                for (const task of tasks) {
-                    const row = tasksBody.insertRow();
-
-                    row.insertCell().textContent = task.id;
-                    row.insertCell().textContent = task.name;
-                    row.insertCell().textContent = task.task_type;
-
-                    const button = document.createElement("button");
-                    button.type = "button";
-                    button.textContent = "Запустить";
-                    button.disabled = task.task_type !== "demo";
-                    button.addEventListener("click", () => {
-                        startRun(task.id, button);
+            const tasks = await api("/tasks");
+            show("tasks", "");
+            el("empty-list").hidden = tasks.length > 0;
+            const canWrite = session.user.role !== "viewer";
+            el("actions").hidden = !canWrite;
+            for (const task of tasks) {
+                const row = el("tasks").insertRow();
+                for (const field of [task.id, task.name, task.task_type]) row.insertCell().textContent = field;
+                if (!canWrite) continue;
+                const cell = row.insertCell();
+                if (task.task_type === "demo") {
+                    addButton(cell, "Запустить", async () => {
+                        showRun(await api("/tasks/" + task.id + "/runs", "POST"));
+                        show("notice", "Запуск создан. Нажмите «Обновить результат».");
                     });
-
-                    row.insertCell().append(button);
+                    addButton(cell, "Изменить", () => {
+                        editing = task;
+                        el("task-name").value = task.name;
+                        el("task-message").value = task.parameters.message ?? "";
+                        show("editor-title", "Задача №" + task.id);
+                        show("create-button", "Сохранить");
+                        el("cancel").hidden = false;
+                        el("task-name").focus();
+                    }, "secondary");
                 }
-            } finally {
-                refreshTasksButton.disabled = false;
+                if (session.user.role === "admin") {
+                    addButton(cell, "Удалить", async () => {
+                        if (!confirm("Удалить задачу №" + task.id + "?")) return;
+                        await api("/tasks/" + task.id, "DELETE");
+                        if (editing?.id === task.id) resetEditor();
+                        await loadTasks();
+                    }, "danger");
+                }
             }
         }
 
-        taskForm.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            createButton.disabled = true;
-            errorBox.textContent = "";
-            noticeBox.textContent = "";
-
-            try {
-                const task = await apiRequest("/tasks", {
-                    method: "POST",
-                    body: JSON.stringify({
-                        name: document.getElementById("task-name")
-                            .value.trim(),
-                        task_type: "demo",
-                        parameters: {
-                            message: document.getElementById("task-message")
-                                .value
-                        }
-                    })
+        async function loadUsers() {
+            const users = await api("/users");
+            show("users", "");
+            for (const user of users) {
+                const row = el("users").insertRow();
+                row.insertCell().textContent = user.username;
+                const role = row.insertCell();
+                const cell = row.insertCell();
+                if (user.id === session.user.id || user.username === "stage06-probe") {
+                    role.textContent = user.role;
+                    cell.textContent = user.id === session.user.id ? "Ваш аккаунт" : "Проверка API";
+                    continue;
+                }
+                const select = el("new-role").cloneNode(true);
+                select.removeAttribute("id");
+                select.setAttribute("aria-label", "Роль " + user.username);
+                select.value = user.role;
+                role.append(select);
+                addButton(cell, "Сменить роль", async () => {
+                    if (select.value === user.role) return;
+                    if (!confirm("Назначить " + user.username + " роль " + select.value + "? Текущие сеансы завершатся.")) return;
+                    await api("/users/" + user.id + "/role", "PATCH", {role: select.value});
+                    await loadUsers();
+                    show("notice", "Роль изменена. Пользователю нужно войти снова.");
                 });
-
-                noticeBox.textContent = "Задача №" + task.id + " создана.";
-                taskForm.reset();
-                await loadTasks();
-            } catch (error) {
-                errorBox.textContent = error.message;
-            } finally {
-                createButton.disabled = false;
             }
+        }
+
+        submit("login-form", async () => {
+            const credentials = {username: value("username").trim(), password: value("password")};
+            el("password").value = "";
+            session = await api("/auth/login", "POST", credentials);
+            const user = session.user;
+            show("profile", user.username + " · " + user.role);
+            el("login").hidden = true;
+            el("workspace").hidden = false;
+            el("editor").hidden = user.role === "viewer";
+            el("administration").hidden = user.role !== "admin";
+            await loadTasks();
+            if (user.role === "admin") await loadUsers();
         });
-
-        refreshTasksButton.addEventListener("click", async () => {
-            errorBox.textContent = "";
-
-            try {
-                await loadTasks();
-            } catch (error) {
-                errorBox.textContent = error.message;
-            }
+        el("logout").onclick = () => act(el("logout"), async () => {
+            try { await api("/auth/logout", "POST"); }
+            finally { clearSession(); }
         });
-
-        runForm.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            refreshRunButton.disabled = true;
-            errorBox.textContent = "";
-
-            try {
-                const run = await apiRequest("/runs/" + runIdInput.value);
-                runResult.textContent = JSON.stringify(run, null, 2);
-            } catch (error) {
-                errorBox.textContent = error.message;
-            } finally {
-                refreshRunButton.disabled = false;
-            }
+        submit("user-form", async () => {
+            const data = {username: value("new-name"), password: value("new-password"), role: value("new-role")};
+            el("new-password").value = "";
+            const user = await api("/users", "POST", data);
+            el("user-form").reset();
+            await loadUsers();
+            show("notice", "Пользователь " + user.username + " создан.");
         });
-
-        loadTasks().catch((error) => {
-            errorBox.textContent = error.message;
+        submit("task-form", async () => {
+            const task = await api(editing ? "/tasks/" + editing.id : "/tasks", editing ? "PUT" : "POST", {
+                name: value("task-name").trim(), task_type: "demo",
+                parameters: {...editing?.parameters, message: value("task-message")}
+            });
+            resetEditor();
+            show("notice", "Задача №" + task.id + " сохранена.");
+            await loadTasks();
         });
+        el("cancel").onclick = resetEditor;
+        el("refresh-tasks").onclick = () => act(el("refresh-tasks"), loadTasks);
+        submit("run-form", async () => showRun(await api("/runs/" + value("run-id"))));
     </script>
 </body>
 </html>

@@ -3,11 +3,15 @@ import os
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import URL, create_engine, text
 
 from redis import Redis
+from access import register_access
 
 
 app = FastAPI(
@@ -28,6 +32,7 @@ database_url = URL.create(
 engine = create_engine(
     database_url,
     pool_pre_ping=True,
+    hide_parameters=True,
     connect_args={"connect_timeout": 5},
 )
 
@@ -37,6 +42,18 @@ cache = Redis.from_url(
     socket_connect_timeout=3,
     socket_timeout=3,
 )
+
+
+current, write, admin = register_access(app, engine)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # FastAPI validation errors may otherwise echo password input.
+    if request.url.path.endswith(("/auth/login", "/users")):
+        return JSONResponse(status_code=422, content={"detail": "Invalid username, password or role"})
+    return await request_validation_exception_handler(request, exc)
+
 
 class TaskCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -75,7 +92,7 @@ def health():
 
 
 @app.post("/tasks", response_model=TaskResponse, status_code=201)
-def create_task(task: TaskCreate):
+def create_task(task: TaskCreate, user=Depends(write)):
     query = text("""
         INSERT INTO tasks (name, task_type, parameters)
         VALUES (:name, :task_type, CAST(:parameters AS JSONB))
@@ -96,7 +113,7 @@ def create_task(task: TaskCreate):
 
 
 @app.get("/tasks", response_model=list[TaskResponse])
-def list_tasks(limit: int = Query(default=100, ge=1, le=1000)):
+def list_tasks(limit: int = Query(default=100, ge=1, le=1000), user=Depends(current)):
     query = text("""
         SELECT id, name, task_type, parameters, created_at
         FROM tasks
@@ -111,7 +128,7 @@ def list_tasks(limit: int = Query(default=100, ge=1, le=1000)):
     return tasks
 
 @app.get("/tasks/{task_id}", response_model=TaskResponse)
-def get_task(task_id: int, response: Response):
+def get_task(task_id: int, response: Response, user=Depends(current)):
     cache_key = f"task:{task_id}"
     cached_task = cache.get(cache_key)
 
@@ -140,7 +157,7 @@ def get_task(task_id: int, response: Response):
     return task_response
 
 @app.put("/tasks/{task_id}", response_model=TaskResponse)
-def update_task(task_id: int, task: TaskCreate):
+def update_task(task_id: int, task: TaskCreate, user=Depends(write)):
     query = text("""
         UPDATE tasks
         SET name = :name,
@@ -171,7 +188,7 @@ def update_task(task_id: int, task: TaskCreate):
 
 
 @app.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int):
+def delete_task(task_id: int, user=Depends(admin)):
     query = text("""
         DELETE FROM tasks
         WHERE id = :task_id
@@ -196,7 +213,7 @@ def delete_task(task_id: int):
     response_model=RunResponse,
     status_code=202,
 )
-def create_run(task_id: int):
+def create_run(task_id: int, user=Depends(write)):
     task_query = text("""
         SELECT name, task_type, parameters
         FROM tasks
@@ -234,7 +251,7 @@ def create_run(task_id: int):
 
 
 @app.get("/runs/{run_id}", response_model=RunResponse)
-def get_run(run_id: int):
+def get_run(run_id: int, user=Depends(current)):
     query = text("""
         SELECT
             id, task_id, task_snapshot, status, result, error,

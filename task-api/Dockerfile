@@ -6,7 +6,7 @@ COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py .
+COPY main.py access.py manage.py rbac.sql verify_rbac.py .
 
 EXPOSE 8000
 
