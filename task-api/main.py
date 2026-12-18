@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 from datetime import datetime
@@ -6,7 +7,7 @@ from typing import Any, Literal
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Request, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import URL, create_engine, text
 
@@ -87,7 +88,12 @@ def hello():
 
 
 @app.get("/health")
-def health():
+def health(request: Request, response: Response):
+    key = os.getenv("EDGE_KEY")
+    peer = request.client.host if request.client else "unknown"
+    if key and hmac.compare_digest(request.headers.get("x-flowrun-key", "").encode(), key.encode()):
+        peer = request.headers.get("x-flowrun-ip", peer)
+    response.headers["X-FlowRun-Seen"] = peer
     return {"status": "ok"}
 
 

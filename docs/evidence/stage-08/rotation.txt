@@ -1,0 +1,7 @@
+﻿FlowRun Start 2026-12-18 14:56:03 +03:00
+No localhost listeners on 8000, 8080, 15672, 18080
+HTTPS verified: /api/health 200 api-a
+Old SHA256=9b01cdeb578beeef65491858f4e7e2830ab5b7ebbd123feb4a4aaf2933ef03b2
+New SHA256=c1f44e49e89c5371f5bc80365cdddcf42bf4e85f76cd1f2e453b670443489d5a
+HTTPS verified: /api/health 200 api-a
+CRL OK: previous revoked (OpenSSL 23), current valid

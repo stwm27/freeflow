@@ -104,6 +104,9 @@ spec:
         - secretRef:
             name: api-db
         env:
+        - name: EDGE_KEY
+          valueFrom:
+            secretKeyRef: {name: edge-identity, key: token}
         - name: POSTGRES_HOST
           value: 127.0.0.1
         - name: REDIS_URL
@@ -243,6 +246,9 @@ spec:
         - secretRef:
             name: api-db
         env:
+        - name: EDGE_KEY
+          valueFrom:
+            secretKeyRef: {name: edge-identity, key: token}
         - name: POSTGRES_HOST
           value: 127.0.0.1
         - name: REDIS_URL
@@ -312,6 +318,10 @@ spec:
       - name: http
         image: flowrun-haproxy:s6
         imagePullPolicy: Never
+        env:
+          - name: EDGE_KEY
+            valueFrom:
+              secretKeyRef: {name: edge-identity, key: token}
         args:
         - haproxy
         - -W

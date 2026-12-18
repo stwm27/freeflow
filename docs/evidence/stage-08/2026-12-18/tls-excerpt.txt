@@ -1,0 +1,19 @@
+live/tls.crt: OK
+serial=1000
+COMPOSE RBAC OK
+No localhost listeners on 8000, 8080, 15672, 18080
+api-a RBAC OK: anonymous 401, viewer /users 403, viewer /tasks 200
+api-b RBAC OK: anonymous 401, viewer /users 403, viewer /tasks 200
+STAGE 6 SMOKE OK
+HTTPS verified: /api/health 200 api-a
+serial=1001
+Old SHA256=9b01cdeb578beeef65491858f4e7e2830ab5b7ebbd123feb4a4aaf2933ef03b2
+New SHA256=c1f44e49e89c5371f5bc80365cdddcf42bf4e85f76cd1f2e453b670443489d5a
+HTTPS verified: /api/health 200 api-a
+Revoking Certificate 1000.
+live/tls.crt: OK
+error 23 at 0 depth lookup: certificate revoked
+CRL OK: previous revoked, current valid
+serial=1001
+CRL OK: previous revoked (OpenSSL 23), current valid
+ConnectionRefusedError: [Errno 111] Connection refused

@@ -4,15 +4,13 @@
 
 | Зона | Подсеть | Компоненты |
 |---|---|---|
-| edge | 172.28.10.0/24 | Gateway, Frontend |
-| app | 172.28.20.0/24 | Gateway, Task API, Scheduler, Worker |
+| Kubernetes | Назначается Docker Desktop | Pod edge с Nginx и Frontend, HAProxy, api-a, api-b |
+| app | 172.28.20.0/24 | Task API, Scheduler, Worker, ретранслятор mTLS |
 | data | 172.28.30.0/24 | Task API, Scheduler, Worker, Redis, RabbitMQ, SQL-точка входа |
-| management | Назначается Docker | RabbitMQ Proxy, публикация веб-панели |
+| management | Назначается Docker | RabbitMQ Proxy без публикации панели |
 | pg-ha | 172.28.40.0/24 | postgres-1, postgres-2, etcd, HAProxy |
 
-Сети data и pg-ha внутренние. RabbitMQ Proxy подключён также к обычной bridge-сети management для публикации панели на ноутбук. Три брокера находятся в data.
-
-На ноутбуке опубликованы Gateway на `127.0.0.1:8080`, Task API и Swagger на `127.0.0.1:8000`, RabbitMQ Management на `127.0.0.1:15672`.
+Сети data и pg-ha внутренние. Графический интерфейс и API опубликованы через один HTTPS-вход на 127.0.0.1:8443. Старые порты 8080, 8000, 18080 и 15672 на хосте закрыты. Через localhost также могут работать два порта ретранслятора 15432 и 16379, которые передают только потоки mTLS с проверкой клиентского сертификата.
 
 ## SQL-точка входа
 
@@ -66,7 +64,7 @@ Capability NET_ADMIN назначена контейнеру postgres-firewall. 
 Проверка разрешённого доступа и счётчиков.
 
 ```powershell
-Invoke-RestMethod http://localhost:8080/api/tasks | ConvertTo-Json -Depth 10
+docker compose exec -T task-api python verify_rbac.py
 docker compose exec -T postgres-firewall iptables -L INPUT -n -v
 ```
 
@@ -87,37 +85,4 @@ except TimeoutError:
 
 Ожидается BLOCKED и увеличение счётчика DROP. Ошибка DNS не подтверждает фильтрацию.
 
-Временную блокировку необходимого соединения выполняй после проверки кластера.
-
-```powershell
-docker compose exec -T postgres-firewall iptables -I INPUT 1 -s 172.28.30.10 -p tcp --dport 5432 -j REJECT --reject-with tcp-reset
-```
-
-После успешного добавления правила выполни блок проверки и автоматического удаления правила.
-
-```powershell
-try {
-    try {
-        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop http://localhost:8080/api/tasks
-        Write-Host "UNEXPECTED: HTTP $($response.StatusCode)"
-    }
-    catch {
-        if ($null -ne $_.Exception.Response) {
-            Write-Host "Blocked request returned HTTP $([int]$_.Exception.Response.StatusCode)"
-        }
-        else {
-            Write-Host $_.Exception.Message
-        }
-    }
-}
-finally {
-    docker compose exec -T postgres-firewall iptables -D INPUT -s 172.28.30.10 -p tcp --dport 5432 -j REJECT --reject-with tcp-reset
-}
-Invoke-RestMethod http://localhost:8080/api/tasks | ConvertTo-Json -Depth 10
-```
-
-Ожидается ошибка приложения во время блокировки и успешное чтение после удаления правила. При прерывании до finally отдельно выполни указанную команду удаления правила.
-
-Переход на HA, восстановление данных и откат описаны в [reliability.md](reliability.md).
-
-Формирование нового кластера RabbitMQ и проверка отказа узла описаны в [rabbitmq-ha.md](rabbitmq-ha.md).
+Протоколы прежних испытаний доступны в [описании PostgreSQL](reliability.md) и [описании RabbitMQ](rabbitmq-ha.md). Проверка сетевого доступа через шлюз описана в [документации WAF](waf.md).

@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  namespace: flowrun-s6
+spec:
+  selector: {app: flowrun-edge}
+  ports:
+    - {name: https, port: 8443, targetPort: 8443}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  namespace: flowrun-s6
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: flowrun-edge}
+  template:
+    metadata:
+      labels: {app: flowrun-edge}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10101
+        runAsGroup: 10101
+        fsGroup: 10101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: waf
+        image: flowrun-edge:dec18
+        imagePullPolicy: Never
+        ports:
+          - {containerPort: 8443}
+        readinessProbe:
+          tcpSocket: {port: 8443}
+          periodSeconds: 2
+        resources:
+          limits: {cpu: "1", memory: 192Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        volumeMounts:
+          - {name: tls, mountPath: /tls, readOnly: true}
+          - {name: trust, mountPath: /trust, readOnly: true}
+          - {name: policy, mountPath: /policy, readOnly: true}
+          - {name: identity, mountPath: /identity, readOnly: true}
+      - name: frontend
+        image: flowrun-ui:dec18
+        imagePullPolicy: Never
+        command: ["nginx","-e","stderr","-c","/policy/static.conf","-g","daemon off;"]
+        resources:
+          limits: {cpu: 200m, memory: 48Mi}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        volumeMounts:
+          - {name: policy, mountPath: /policy, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: edge-tls, defaultMode: 288}
+        - name: trust
+          configMap: {name: edge-trust}
+        - name: policy
+          configMap: {name: edge-policy}
+        - name: identity
+          secret:
+            secretName: edge-identity
+            items:
+              - {key: edge.conf, path: edge.conf}

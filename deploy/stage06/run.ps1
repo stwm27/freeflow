@@ -76,7 +76,7 @@ if ($Action -eq 'Stop') {
     return
 }
 if ($Action -eq 'Open') {
-    Invoke-StageKubectl port-forward --address 127.0.0.1 service/api-balancer 18080:8080
+    Invoke-StageKubectl port-forward --address 127.0.0.1 service/edge 8443:8443
     return
 }
 if ($Action -eq 'Load') {
@@ -141,7 +141,7 @@ foreach ($case in @(@('bridge',$server),@('tunnel',$client))) {
     $file = '/conf/' + $case[0] + '.cfg'
     Invoke-StageDocker run --rm --network "container:$api" --user 0:0 -v $cfg -v ($case[1]) --entrypoint haproxy flowrun-haproxy:s6 -c -f $file
 }
-Invoke-StageDocker run --rm --add-host api-a.flowrun-s6.svc.cluster.local:127.0.0.1 --add-host api-b.flowrun-s6.svc.cluster.local:127.0.0.1 -v $cfg --entrypoint haproxy flowrun-haproxy:s6 -c -f /conf/http.cfg
+Invoke-StageDocker run --rm -e EDGE_KEY=validationonly --add-host api-a.flowrun-s6.svc.cluster.local:127.0.0.1 --add-host api-b.flowrun-s6.svc.cluster.local:127.0.0.1 -v $cfg --entrypoint haproxy flowrun-haproxy:s6 -c -f /conf/http.cfg
 Invoke-StageDocker run --rm --network none -v $cfg --entrypoint haproxy flowrun-haproxy:s6 -c -f /conf/relay.cfg
 Remove-StageRelay
 Remove-StageBridge

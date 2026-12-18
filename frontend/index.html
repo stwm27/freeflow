@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FlowRun</title>
+    <link rel="icon" href="data:,">
     <style>
         body {
             max-width: 960px;
@@ -245,6 +246,10 @@
                 clearSession();
                 throw new Error("Сеанс завершен. Войдите снова.");
             }
+            if (response.status === 429) {
+                const delay = response.headers.get("Retry-After") || "60";
+                throw new Error("Лимит 10 запросов в минуту. Повторите через " + delay + " с.");
+            }
             const errors = {
                 401: "Неверный логин или пароль.", 403: "Недостаточно прав.",
                 404: "Запись не найдена.", 409: "Логин занят или изменение запрещено.",
@@ -362,8 +367,8 @@
             if (user.role === "admin") await loadUsers();
         });
         el("logout").onclick = () => act(el("logout"), async () => {
-            try { await api("/auth/logout", "POST"); }
-            finally { clearSession(); }
+            await api("/auth/logout", "POST");
+            clearSession();
         });
         submit("user-form", async () => {
             const data = {username: value("new-name"), password: value("new-password"), role: value("new-role")};

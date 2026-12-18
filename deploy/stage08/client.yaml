@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: CLIENT_NAME
+  namespace: flowrun-s6
+  labels: {flowrun-test: edge}
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: client
+      image: flowrun-edge:dec18
+      imagePullPolicy: Never
+      command: ["sleep","590"]
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities: {drop: ["ALL"]}
+      volumeMounts:
+        - {name: trust, mountPath: /trust, readOnly: true}
+  volumes:
+    - name: trust
+      configMap: {name: edge-trust}

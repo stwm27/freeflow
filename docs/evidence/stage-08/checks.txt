@@ -1,0 +1,15 @@
+﻿FlowRun Check 2026-12-18 15:10:30 +03:00
+No localhost listeners on 8000, 8080, 15672, 18080
+ACL-01 DENY 10.1.0.33 403 even with forged X-Forwarded-For
+10001 10.1.0.31 10 x 200, request 11 -> 429
+ACL ALLOW 10.1.0.32 200, edge/proxy/API 10.1.0.32 10.1.0.32 10.1.0.32
+UI 200, anonymous 401, viewer 200
+HTTPS -> HAProxy -> api-a and api-b OK
+Query and path fixtures rejected with 403, check ModSecurity IDs in logs
+After 61 seconds 10.1.0.31 200
+2026/12/18 12:10:50 [warn] 7#7: *6 [lua] guard.lua:5: flowrun rule=ACL-01 ip=10.1.0.33 status=403
+2026/12/18 12:10:50 [warn] 7#7: *27 [lua] guard.lua:5: flowrun rule=10001 ip=10.1.0.31 status=429
+2026/12/18 12:10:54 [error] 7#7: *44 [client 10.1.0.32] ModSecurity: Access denied with code 403 (phase 2). detected SQLi using libinjection. [file "/etc/flowrun/rules.conf"] [line "8"] [id "10002"] [rev ""] [msg "FLOWRUN_SQLI"] [data ""] [severity "0"] [ver ""] [maturity "0"] [accuracy "0"] [hostname "10.1.0.34"] [uri "/api/hello"] [unique_id "179759585468.274160"] [ref "v17,12t:urlDecodeUni"]
+2026/12/18 12:10:54 [error] 7#7: *45 [client 10.1.0.32] ModSecurity: Access denied with code 403 (phase 2). Matched "Operator `Rx' with parameter `(?:^|[\\/])\.\.(?:[\\/?]|$)' against variable `REQUEST_URI_RAW' (Value: `/api/demo/%2e%2e/hello' ) [file "/etc/flowrun/rules.conf"] [line "9"] [id "10003"] [rev ""] [msg "FLOWRUN_TRAVERSAL"] [data ""] [severity "0"] [ver ""] [maturity "0"] [accuracy "0"] [hostname "10.1.0.34"] [uri "/api/demo/../hello"] [unique_id "179759585431.232579"] [ref "o9,4v4,22t:urlDecodeUni,t:urlDecodeUni"]
+ACL AND WAF OK
+HTTPS verified: /api/health 200 api-b
