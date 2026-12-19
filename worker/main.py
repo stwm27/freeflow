@@ -4,6 +4,9 @@ import logging
 import os
 import socket
 
+from time import perf_counter
+from prometheus_client import Counter, Histogram, start_http_server
+
 import aio_pika
 from sqlalchemy import URL, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -32,6 +35,19 @@ engine = create_engine(
 
 QUEUE_NAME = "flowrun.tasks"
 
+RUNS = Counter(
+    "flowrun_task_runs_total",
+    "Completed task runs",
+    ["status"],
+)
+
+DURATION = Histogram(
+    "flowrun_task_duration_seconds",
+    "Task execution time",
+)
+
+for state in ("succeeded", "failed"):
+    RUNS.labels(status=state)
 
 def execute_task(snapshot):
     if snapshot["task_type"] != "demo":
@@ -92,6 +108,8 @@ def process_run(run_id):
         result_json = None
         error = None
 
+        started = perf_counter()
+
         try:
             result = execute_task(row["task_snapshot"])
             result_json = json.dumps(result)
@@ -100,6 +118,8 @@ def process_run(run_id):
             status = "failed"
             error = str(exc)
             logger.exception("Execution failed for run %s", run_id)
+
+        elapsed = perf_counter() - started
 
         connection.execute(
             finish_query,
@@ -110,6 +130,9 @@ def process_run(run_id):
                 "error": error,
             },
         )
+
+    RUNS.labels(status=status).inc()
+    DURATION.observe(elapsed)
 
     logger.info("Run %s finished: %s", run_id, status)
 
@@ -169,4 +192,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    start_http_server(9101, addr="172.28.30.20")
     asyncio.run(main())

@@ -1,0 +1,157 @@
+name: flowrun-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    networks:
+      data:
+        ipv4_address: 172.28.30.110
+      dashboards: {}
+      pg-metrics: {}
+      linux-metrics: {}
+    volumes:
+      - metrics:/prometheus
+    configs:
+      - source: scrape
+        target: /etc/prometheus/prometheus.yml
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.100.0
+    networks: [data]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+
+  pg-exporter-1:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    networks: [pg-ha, pg-metrics]
+    environment:
+      DATA_SOURCE_USER: flowrun_monitor
+      DATA_SOURCE_PASS: ${PG_MONITOR_PASSWORD:?Set PG_MONITOR_PASSWORD in .env}
+    command: ["--datasource.uri=postgres-1:5432/flowrun?sslmode=disable"]
+
+  pg-exporter-2:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    networks: [pg-ha, pg-metrics]
+    environment:
+      DATA_SOURCE_USER: flowrun_monitor
+      DATA_SOURCE_PASS: ${PG_MONITOR_PASSWORD:?Set PG_MONITOR_PASSWORD in .env}
+    command: ["--datasource.uri=postgres-2:5432/flowrun?sslmode=disable"]
+
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.13.1
+    networks: [linux-metrics]
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+
+  grafana-tls:
+    image: grafana/grafana:13.4.0-ubuntu
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -o 472 -m 0400 /source/tls.crt /source/tls.key /out/
+        chown 472 /out
+        chmod 0700 /out
+    volumes:
+      - ./.secrets/flowrun-edge/live:/source:ro
+      - grafana-tls:/out
+
+  grafana:
+    depends_on:
+      grafana-tls:
+        condition: service_completed_successfully
+
+    image: grafana/grafana:13.4.0-ubuntu
+    networks: [dashboards]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /tls/tls.crt
+      GF_SERVER_CERT_KEY: /tls/tls.key
+      GF_SERVER_ROOT_URL: https://127.0.0.1:3000/
+      GF_SECURITY_COOKIE_SECURE: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - grafana-tls:/tls:ro
+
+networks:
+  dashboards: {}
+  data:
+    external: true
+    name: flowrun-data
+  
+  pg-ha:
+    external: true
+    name: flowrun-pg-ha
+  
+  pg-metrics:
+    internal: true
+  
+  linux-metrics:
+    internal: true
+
+volumes:
+  metrics: {}
+  grafana-data: {}
+  grafana-tls: {}
+
+configs:
+  scrape:
+    content: |
+      global:
+        scrape_interval: 15s
+
+      scrape_configs:
+        - job_name: prometheus
+          static_configs:
+            - targets: ["localhost:9090"]
+
+        - job_name: rabbitmq
+          static_configs:
+            - targets:
+                - rabbitmq-1:15692
+                - rabbitmq-2:15692
+                - rabbitmq-3:15692
+
+        - job_name: redis
+          static_configs:
+            - targets: ["redis-exporter:9121"]
+        
+        - job_name: worker
+          static_configs:
+            - targets: ["worker:9101"]
+        
+        - job_name: postgres
+          static_configs:
+            - targets: ["pg-exporter-1:9187", "pg-exporter-2:9187"]
+
+        - job_name: linux
+          static_configs:
+            - targets: ["node-exporter:9100"]
+
+        - job_name: haproxy-rabbitmq
+          static_configs:
+            - targets: ["rabbitmq-proxy:8405"]      
+
+        - job_name: haproxy-api
+          static_configs:
+            - targets: ["host.docker.internal:18405"]
+
+        - job_name: nginx
+          static_configs:
+            - targets: ["host.docker.internal:19113"]
+
+        - job_name: haproxy-postgres
+          static_configs:
+            - targets: ["postgres:8405"]
+
+        - job_name: scheduler
+          static_configs:
+            - targets: ["scheduler:9102"]

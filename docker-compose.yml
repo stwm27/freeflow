@@ -34,6 +34,8 @@ services:
         environment:
             POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
         network_mode: service:postgres-firewall
+        volumes:
+            - ./infrastructure/postgres-ha/haproxy.cfg:/etc/patroni/haproxy.cfg:ro
         tmpfs:
         - /var/lib/postgresql/data
         depends_on:

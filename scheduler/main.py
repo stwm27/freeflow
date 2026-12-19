@@ -3,6 +3,8 @@ import json
 import logging
 import os
 
+from prometheus_client import Counter, Gauge, start_http_server
+
 import aio_pika
 from sqlalchemy import URL, create_engine, text
 
@@ -30,6 +32,20 @@ engine = create_engine(
 
 QUEUE_NAME = "flowrun.tasks"
 
+PUBLISHED = Counter(
+    "flowrun_scheduler_published_total",
+    "Published and committed runs",
+)
+
+ERRORS = Counter(
+    "flowrun_scheduler_errors_total",
+    "Failed scheduler cycles",
+)
+
+LAST_OK = Gauge(
+    "flowrun_scheduler_last_success_timestamp_seconds",
+    "Last successful scheduler cycle",
+)
 
 async def publish_one(channel, queue_name):
     select_query = text("""
@@ -101,13 +117,19 @@ async def main():
                 await channel.ready()
                 published = await publish_one(channel, queue.name)
 
-                if not published:
+                LAST_OK.set_to_current_time()
+
+                if published:
+                    PUBLISHED.inc()
+                else:
                     await asyncio.sleep(1)
 
             except Exception:
+                ERRORS.inc()
                 logger.exception("Publishing failed, retrying in 3 seconds")
                 await asyncio.sleep(3)
 
 
 if __name__ == "__main__":
+    start_http_server(9102, addr="172.28.30.30")
     asyncio.run(main())

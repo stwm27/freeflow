@@ -60,6 +60,18 @@ spec:
           capabilities: {drop: ["ALL"]}
         volumeMounts:
           - {name: policy, mountPath: /policy, readOnly: true}
+      - name: nginx-exporter
+        image: nginx/nginx-prometheus-exporter:1.5.1
+        imagePullPolicy: IfNotPresent
+        args:
+          - --nginx.scrape-uri=http://127.0.0.1:8081/stub_status
+          - --nginx.scrape-uri=http://127.0.0.1:8082/stub_status
+          - --web.listen-address=127.0.0.1:9113
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          limits: {cpu: 100m, memory: 64Mi}
       volumes:
         - name: tls
           secret: {secretName: edge-tls, defaultMode: 288}
