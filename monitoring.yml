@@ -155,3 +155,14 @@ configs:
         - job_name: scheduler
           static_configs:
             - targets: ["scheduler:9102"]
+
+        - job_name: flowrun-api
+          static_configs:
+            - targets: ["host.docker.internal:19101"]
+              labels: {replica: api-a}
+            - targets: ["host.docker.internal:19102"]
+              labels: {replica: api-b}
+
+        - job_name: flowrun-edge
+          static_configs:
+            - targets: ["host.docker.internal:19114"]

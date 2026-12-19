@@ -2,6 +2,7 @@
 -- Shared memory preserves the per-address window across nginx -s reload.
 local ip = ngx.var.remote_addr
 local function block(code, rule)
+    ngx.ctx.flowrun_denial = rule
     ngx.log(ngx.WARN, "flowrun rule=", rule, " ip=", ip, " status=", code)
     ngx.header["X-FlowRun-Rule"] = rule
     ngx.header.content_type = "text/plain"

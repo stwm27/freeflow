@@ -190,6 +190,14 @@ function Test-Edge {
             $safe = ($match.Line -split ', client: ')[0]
             Write-Result $safe
         }
+        # Sample before the temporary edge pod is replaced by the normal policy.
+        $metrics = Invoke-Kube exec deployment/edge -c frontend '--' wget -qO- http://127.0.0.1:9114/metrics
+        foreach ($line in $metrics) {
+            if ($line -like 'flowrun_edge_denials_total*') { Write-Result $line }
+        }
+        foreach ($expected in @('ACL-01"\} [1-9]', '10001"\} [1-9]', 'local_403"\} (?:[2-9]|[1-9][0-9])')) {
+            if (-not ($metrics -match $expected)) { throw "Missing denial counter: $expected" }
+        }
         Write-Result 'ACL AND WAF OK'
     } catch {
         Show-EdgeDiagnostics

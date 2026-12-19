@@ -1,13 +1,16 @@
 import hmac
 import json
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime
+from time import perf_counter
 from typing import Any, Literal
 
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi import Depends, FastAPI, Request, HTTPException, Query, Response
+from prometheus_client import Counter, Histogram, start_http_server
 from pydantic import BaseModel, Field
 from sqlalchemy import URL, create_engine, text
 
@@ -15,11 +18,55 @@ from redis import Redis
 from access import register_access
 
 
+REQUESTS = Counter(
+    "flowrun_api_requests_total", "HTTP responses by route and status",
+    ["route", "method", "status"],
+)
+DURATION = Histogram(
+    "flowrun_api_request_duration_seconds", "Seconds until response headers",
+    ["route", "method"],
+)
+CACHE = Counter("flowrun_cache_requests_total", "Task cache lookups", ["result"])
+CREATED = Counter("flowrun_tasks_created_total", "Committed task creations")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    # Only the serving process binds the port. manage.py also imports main.
+    server, thread = start_http_server(9103, addr="127.0.0.1")
+    try:
+        yield
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="FlowRun API",
     version="0.1.0",    
     description="Distributed Task Execution Platform"
 )
+
+
+@app.middleware("http")
+async def observe_http(request: Request, call_next):
+    started = perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        # FastAPI resolves the template during routing. Never label a raw URL.
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        method = request.method
+        if method not in {"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"}:
+            method = "OTHER"
+        REQUESTS.labels(route, method, str(status)).inc()
+        DURATION.labels(route, method).observe(perf_counter() - started)
+
 
 database_url = URL.create(
     drivername="postgresql+psycopg",
@@ -115,6 +162,7 @@ def create_task(task: TaskCreate, user=Depends(write)):
         result = connection.execute(query, values)
         created_task = dict(result.mappings().one())
 
+    CREATED.inc()
     return created_task
 
 
@@ -137,6 +185,7 @@ def list_tasks(limit: int = Query(default=100, ge=1, le=1000), user=Depends(curr
 def get_task(task_id: int, response: Response, user=Depends(current)):
     cache_key = f"task:{task_id}"
     cached_task = cache.get(cache_key)
+    CACHE.labels("hit" if cached_task is not None else "miss").inc()
 
     if cached_task is not None:
         response.headers["X-Cache"] = "HIT"
