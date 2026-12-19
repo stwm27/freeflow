@@ -1,0 +1,82 @@
+name: flowrun-logging
+
+services:
+  elasticsearch:
+    image: elastic/elasticsearch:9.4.9
+    hostname: elasticsearch
+    mem_limit: 1536m
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    networks: [logging]
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+      - es-config:/usr/share/elasticsearch/config
+  kibana-tls:
+    image: elastic/kibana:9.4.9
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -o kibana -m 0400 /source/tls.crt /source/tls.key /out/
+        chown kibana /out
+        chmod 0700 /out
+    volumes:
+      - ./.secrets/flowrun-edge/live:/source:ro
+      - kibana-tls:/out
+  kibana:
+    image: elastic/kibana:9.4.9
+    mem_limit: 1024m
+    depends_on:
+      elasticsearch: 
+        condition: service_started
+      kibana-tls:
+        condition: service_completed_successfully
+    networks: [logging, kibana-ui]
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      SERVER_HOST: "0.0.0.0"
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: /tls/tls.crt
+      SERVER_SSL_KEY: /tls/tls.key
+      ELASTICSEARCH_HOSTS: '["https://elasticsearch:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /certs/http_ca.crt
+      NODE_OPTIONS: "--max-old-space-size=640"
+    volumes:
+      - kibana-config:/usr/share/kibana/config
+      - kibana-data:/usr/share/kibana/data
+      - ./.secrets/elastic/http_ca.crt:/certs/http_ca.crt:ro
+      - kibana-tls:/tls:ro
+  logstash:
+    image: elastic/logstash:9.4.9
+    mem_limit: 1024m
+    depends_on:
+      - elasticsearch
+    networks: [logging]
+    environment:
+      LS_JAVA_OPTS: "-Xms384m -Xmx384m"
+      PIPELINE_WORKERS: "1"
+      LOGSTASH_KEYSTORE_PASS: ${LOGSTASH_KEYSTORE_PASS:?Set LOGSTASH_KEYSTORE_PASS}
+    volumes:
+      - logstash-config:/usr/share/logstash/config
+      - logstash-data:/usr/share/logstash/data
+      - ./logging/logstash:/usr/share/logstash/pipeline:ro
+      - ./logging/inbox:/logs:ro
+      - ./.secrets/elastic/http_ca.crt:/certs/http_ca.crt:ro
+
+networks:
+  logging:
+    internal: true
+  kibana-ui: {}
+
+volumes:
+  es-data: {}
+  es-config: {}
+  kibana-config: {}
+  kibana-data: {}
+  kibana-tls: {}
+  logstash-config: {}
+  logstash-data: {}

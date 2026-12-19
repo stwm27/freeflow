@@ -1,0 +1,64 @@
+POST kbn:/api/alerting/rule
+{
+  "name": "FlowRun ALERT - Tasks waiting without a worker",
+  "tags": [
+    "FlowRun",
+    "ALERT"
+  ],
+  "rule_type_id": ".index-threshold",
+  "consumer": "alerts",
+  "enabled": true,
+  "schedule": {
+    "interval": "1m"
+  },
+  "params": {
+    "index": [
+      "flowrun-logs-*"
+    ],
+    "timeField": "@timestamp",
+    "aggType": "count",
+    "groupBy": "all",
+    "filterKuery": "service.keyword: \"queue-watch\" and event_type.keyword: \"worker_unavailable\"",
+    "thresholdComparator": ">",
+    "threshold": [
+      0
+    ],
+    "timeWindowSize": 2,
+    "timeWindowUnit": "m"
+  },
+  "actions": []
+}
+
+POST kbn:/api/alerting/rule
+{
+  "name": "FlowRun WARNING - Five rejected logins from one IP",
+  "tags": [
+    "FlowRun",
+    "WARNING"
+  ],
+  "rule_type_id": ".index-threshold",
+  "consumer": "alerts",
+  "enabled": true,
+  "schedule": {
+    "interval": "1m"
+  },
+  "params": {
+    "index": [
+      "flowrun-logs-*"
+    ],
+    "timeField": "@timestamp",
+    "aggType": "count",
+    "groupBy": "top",
+    "filterKuery": "service.keyword: \"waf\" and event_type.keyword: \"login_failed\"",
+    "thresholdComparator": ">",
+    "threshold": [
+      4
+    ],
+    "timeWindowSize": 2,
+    "timeWindowUnit": "m",
+    "termSize": 100,
+    "termField": "client_ip.keyword"
+  },
+  "actions": []
+}
+
